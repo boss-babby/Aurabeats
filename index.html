@@ -1,0 +1,92 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <link rel="icon" type="image/svg+xml" href="/vite.svg" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AuraBeat - AI Music Player</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <script src="https://cdnjs.cloudflare.com/ajax/libs/jsmediatags/3.9.5/jsmediatags.min.js"></script>
+    <!-- Add Babel Standalone for JSX transpilation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+      /* Custom scrollbar for a modern look */
+      ::-webkit-scrollbar {
+        width: 8px;
+      }
+      ::-webkit-scrollbar-track {
+        background: rgba(0,0,0,0.2);
+        border-radius: 10px;
+      }
+      ::-webkit-scrollbar-thumb {
+        background: rgba(255,255,255,0.3);
+        border-radius: 10px;
+      }
+      ::-webkit-scrollbar-thumb:hover {
+        background: rgba(255,255,255,0.5);
+      }
+      
+      /* Theme CSS Variables */
+      :root, .theme-dark-glass {
+        --c-bg-start: #0F0F1C;
+        --c-bg-end: #1A1A2F;
+        --c-primary: #00A9FF;
+        --c-primary-rgb: 0, 169, 255;
+        --c-primary-glow: 0 0 15px 0 #00A9FF, 0 0 5px 0 #00A9FF;
+        --c-text-primary: #FFFFFF;
+        --c-text-secondary: #A0A0B0;
+        --c-text-on-primary: #FFFFFF;
+        --c-glass-bg: rgba(26, 26, 47, 0.4); /* 1A1A2F with 40% opacity */
+        --c-glass-border: rgba(255, 255, 255, 0.1);
+        --c-blur: 16px;
+      }
+      .theme-light-glass {
+        --c-bg-start: #E0E0FF;
+        --c-bg-end: #F0F0FF;
+        --c-primary: #6A5AF9;
+        --c-primary-rgb: 106, 90, 249;
+        --c-primary-glow: 0 0 15px 0 #6A5AF9, 0 0 5px 0 #6A5AF9;
+        --c-text-primary: #1A1A2F;
+        --c-text-secondary: #505060;
+        --c-text-on-primary: #FFFFFF;
+        --c-glass-bg: rgba(255, 255, 255, 0.4);
+        --c-glass-border: rgba(0, 0, 0, 0.1);
+        --c-blur: 20px;
+      }
+      .playlist-item.active {
+        background: linear-gradient(to right, var(--c-primary) 0%, transparent 100%);
+        border-color: var(--c-primary);
+        box-shadow: var(--c-primary-glow);
+      }
+    </style>
+  <script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@^19.1.1",
+    "react-dom/": "https://esm.sh/react-dom@^19.1.1/",
+    "react/": "https://esm.sh/react@^19.1.1/",
+    "@google/genai": "https://esm.sh/@google/genai@^1.13.0",
+    "lucide-react": "https://esm.sh/lucide-react@^0.539.0",
+    "framer-motion": "https://esm.sh/framer-motion@^11.3.19",
+    "express": "https://esm.sh/express@^5.1.0",
+    "node-fetch": "https://esm.sh/node-fetch@^3.3.2",
+    "cors": "https://esm.sh/cors@^2.8.5",
+    "https": "https://esm.sh/https@^1.0.0",
+    "dotenv/": "https://esm.sh/dotenv@^17.2.1/",
+    "node-id3": "https://esm.sh/node-id3@^0.2.9",
+    "sqlite3": "https://esm.sh/sqlite3@^5.1.7",
+    "sqlite": "https://esm.sh/sqlite@^5.1.1",
+    "sharp": "https://esm.sh/sharp@^0.33.4",
+    "crypto": "https://esm.sh/crypto@^1.0.1",
+    "path": "https://esm.sh/path@^0.12.7",
+    "url": "https://esm.sh/url@^0.11.4",
+    "fs": "https://esm.sh/fs@^0.0.1-security"
+  }
+}
+</script>
+</head>
+  <body>
+    <div id="root"></div>
+    <script type="text/babel" data-type="module" src="/index.tsx"></script>
+  </body>
+</html>

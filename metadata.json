@@ -1,0 +1,6 @@
+{
+  "name": "Server of AuraBeat - AI Music Player",
+  "description": "A Spotify-style music player with automatic categorization by artist and album, search, custom playlists, and local file/Telegram streaming support.",
+  "requestFramePermissions": [],
+  "prompt": ""
+}

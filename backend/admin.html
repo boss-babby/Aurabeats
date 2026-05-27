@@ -1,0 +1,41 @@
+<!DOCTYPE html>
+<html lang="en">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+    <title>AuraBeat - Admin Control</title>
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Add Babel Standalone for JSX transpilation -->
+    <script src="https://unpkg.com/@babel/standalone/babel.min.js"></script>
+    <style>
+      :root {
+        --c-bg: #111827;
+        --c-bg-light: #1f2937;
+        --c-border: #374151;
+        --c-text-primary: #f9fafb;
+        --c-text-secondary: #9ca3af;
+        --c-primary: #3b82f6;
+        --c-primary-hover: #2563eb;
+      }
+      body {
+        background-color: var(--c-bg);
+        color: var(--c-text-primary);
+      }
+    </style>
+  <script type="importmap">
+{
+  "imports": {
+    "react": "https://esm.sh/react@^19.1.1",
+    "react-dom/": "https://esm.sh/react-dom@^19.1.1/",
+    "react/": "https://esm.sh/react@^19.1.1/",
+    "lucide-react": "https://esm.sh/lucide-react@^0.539.0",
+    "framer-motion": "https://esm.sh/framer-motion@^11.3.19"
+  }
+}
+</script>
+</head>
+  <body>
+    <div id="root"></div>
+    <script type="text/babel" data-type="module" src="/admin.tsx"></script>
+  </body>
+</html>
