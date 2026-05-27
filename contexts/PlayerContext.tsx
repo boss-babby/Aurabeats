@@ -1,5 +1,6 @@
 import React, { createContext, useContext, useState, useRef, useEffect, ReactNode, useCallback } from 'react';
 import { Track } from '../types';
+import { BACKEND_URL } from '../constants';
 
 interface PlayerContextType {
     audioRef: React.RefObject<HTMLAudioElement>;
@@ -21,6 +22,23 @@ interface PlayerContextType {
 }
 
 const PlayerContext = createContext<PlayerContextType | undefined>(undefined);
+
+const getResolvedSrc = (src: string): string => {
+    if (!src) return '';
+    if (src.startsWith('/api/telegram/stream')) {
+        return `${BACKEND_URL}${src}`;
+    }
+    if (src.includes('/api/telegram/stream')) {
+        try {
+            const urlParams = new URL(src);
+            const fileId = urlParams.searchParams.get('file_id');
+            return `${BACKEND_URL}/api/telegram/stream?file_id=${fileId}`;
+        } catch {
+            return src;
+        }
+    }
+    return src;
+};
 
 export const PlayerContextProvider: React.FC<{ 
     children: ReactNode, 
@@ -86,8 +104,9 @@ export const PlayerContextProvider: React.FC<{
 
     useEffect(() => {
         if(track && audioRef.current) {
-            if (audioRef.current.src !== track.src) {
-                audioRef.current.src = track.src;
+            const resolvedSrc = getResolvedSrc(track.src);
+            if (audioRef.current.src !== resolvedSrc) {
+                audioRef.current.src = resolvedSrc;
                 const playPromise = audioRef.current.play();
                 if (playPromise !== undefined) {
                     playPromise.then(() => {
