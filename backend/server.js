@@ -68,7 +68,7 @@ if (!ai) {
     console.warn("[AI] API_KEY not found in .env. AI metadata enhancement is disabled.");
 }
 
-const getStreamUrl = (fileId) => `http://localhost:${PORT}/api/telegram/stream?file_id=${fileId}`;
+const getStreamUrl = (fileId) => `/api/telegram/stream?file_id=${fileId}`;
 
 // ... All background task functions (enhanceMetadataWithAI, enhanceWithAITags, etc.) remain the same ...
 async function enhanceMetadataWithAI() {
