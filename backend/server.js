@@ -368,6 +368,17 @@ async function syncWithTelegram() {
                 const audio = post.audio;
                 if (await db.songExists(audio.file_id)) continue;
 
+                // Smart metadata-based deduplication (Scenario B)
+                const incomingTitle = audio.title || audio.file_name?.replace(/\.[^/.]+$/, "") || 'Unknown Title';
+                const incomingArtist = audio.performer || 'Unknown Artist';
+                const incomingDuration = audio.duration;
+
+                const duplicateId = await db.findDuplicateSong(incomingTitle, incomingArtist, incomingDuration);
+                if (duplicateId) {
+                    console.log(`[SYNC] Skipping duplicate Telegram post: "${incomingTitle}" by "${incomingArtist}" already exists in the library.`);
+                    continue;
+                }
+
                 console.log(`[SYNC] New song found: ${audio.file_name || audio.title}. Fetching metadata...`);
 
                 try {
@@ -383,7 +394,7 @@ async function syncWithTelegram() {
                     const filePath = fileInfo.result.file_path;
                     const fileUrl = `https://api.telegram.org/file/bot${botToken}/${filePath}`;
                     
-                    const fileChunkResponse = await fetch(fileUrl, { headers: { 'Range': 'bytes=0-1048576' } });
+                    const fileChunkResponse = await fetch(fileUrl, { headers: { 'Range': 'bytes=0-3145728' } });
                     const buffer = await fileChunkResponse.buffer();
                     const tags = NodeID3.read(buffer);
 
@@ -400,7 +411,7 @@ async function syncWithTelegram() {
                         id: audio.file_id, file_id: audio.file_id, file_name: audio.file_name || 'Unknown File',
                         title: tags?.title || audio.title || audio.file_name?.replace(/\.[^/.]+$/, "") || 'Unknown Title',
                         artist: tags?.artist || audio.performer || 'Unknown Artist', album: tags?.album || 'Unknown Album',
-                        lyrics: tags?.lyrics?.lyrics || tags?.comment?.text || null, picture: resizedPicture,
+                        lyrics: tags?.unsynchronisedLyrics?.text || tags?.unsynchronisedLyrics || tags?.lyrics?.lyrics || tags?.lyrics?.text || tags?.comment?.text || null, picture: resizedPicture,
                         src: getStreamUrl(audio.file_id), duration: audio.duration,
                     };
                     await db.addSong(trackData);
@@ -467,6 +478,21 @@ app.post('/api/admin/system/trigger-retag', requireAdminAuth, (req, res) => {
     console.log('[API] Manual full re-tagging task trigger received from admin panel.');
     runFullRetaggingTask();
     res.status(202).json({ message: 'Full re-tagging task initiated.' });
+});
+
+app.post('/api/admin/song/delete', requireAdminAuth, async (req, res) => {
+    const { songId } = req.body;
+    if (!songId) {
+        return res.status(400).json({ message: 'songId is required.' });
+    }
+    try {
+        console.log(`[API] Admin requested deletion of song ID: ${songId}`);
+        await db.deleteSong(songId);
+        res.status(200).json({ message: 'Song successfully deleted.' });
+    } catch (error) {
+        console.error('[API] Error deleting song:', error);
+        res.status(500).json({ error: 'Could not delete song.' });
+    }
 });
 
 

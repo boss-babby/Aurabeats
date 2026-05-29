@@ -250,7 +250,51 @@ async function getAllOverrides() {
             }
             overrides.get(row.song_id).add(row.tag.toLowerCase());
         }
-        return overrides;
+    }
+}
+
+async function findDuplicateSong(title, artist, duration) {
+    if (!title || title === 'Unknown Title') return null;
+    const cleanTitle = title.trim().toLowerCase();
+    const cleanArtist = (artist || 'Unknown Artist').trim().toLowerCase();
+    const durationNum = parseInt(duration, 10);
+
+    if (isNaN(durationNum)) return null;
+
+    if (dbType === 'postgres') {
+        if (!pool) return null;
+        const res = await pool.query(
+            `SELECT id FROM songs 
+             WHERE LOWER(title) = $1 
+               AND LOWER(artist) = $2 
+               AND ABS(duration - $3) <= 3 
+             LIMIT 1`,
+            [cleanTitle, cleanArtist, durationNum]
+        );
+        return res.rows[0]?.id || null;
+    } else {
+        if (!sqliteDb) return null;
+        const row = await sqliteDb.get(
+            `SELECT id FROM songs 
+             WHERE LOWER(title) = ? 
+               AND LOWER(artist) = ? 
+               AND ABS(duration - ?) <= 3 
+             LIMIT 1`,
+            [cleanTitle, cleanArtist, durationNum]
+        );
+        return row?.id || null;
+    }
+}
+
+async function deleteSong(id) {
+    if (dbType === 'postgres') {
+        if (!pool) return;
+        await pool.query('DELETE FROM songs WHERE id = $1', [id]);
+        await pool.query('DELETE FROM tag_overrides WHERE song_id = $1', [id]);
+    } else {
+        if (!sqliteDb) return;
+        await sqliteDb.run('DELETE FROM songs WHERE id = ?', id);
+        await sqliteDb.run('DELETE FROM tag_overrides WHERE song_id = ?', id);
     }
 }
 
@@ -267,4 +311,6 @@ export default {
     resetAllAiTags,
     addTagOverride,
     getAllOverrides,
+    findDuplicateSong,
+    deleteSong,
 };
