@@ -9,6 +9,7 @@
     "migrate": "node migrate.js",
     "update-lyrics": "node update_lyrics.js",
     "deduplicate": "node deduplicate.js",
+    "sync-lyrics": "node sync_lrclib.js",
     "postinstall": "npm rebuild sqlite3 --build-from-source"
   },
   "keywords": [

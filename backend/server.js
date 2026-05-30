@@ -324,6 +324,79 @@ async function runSystemSyncAndTaggingTasks() {
         console.log('[SYSTEM] All background tasks are complete.');
     }
 }
+
+async function fetchLyricsFromLrclib(title, artist, album, duration) {
+    const userAgent = "AuraBeatMusicPlayer/2.0.0 (https://github.com/boss-babby/Aurabeats)";
+    const cleanTitle = (title || '').replace(/\(Official.*?\)/i, '').replace(/\[Official.*?\]/i, '').trim();
+    const cleanArtist = (artist || '').trim();
+    const cleanAlbum = (album || '').trim();
+    const durSec = Math.round(duration || 0);
+
+    if (!cleanTitle || cleanTitle.toLowerCase() === 'unknown title') return null;
+
+    // Try 1: Direct exact match (/api/get)
+    try {
+        let url = `https://lrclib.net/api/get?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(cleanArtist)}`;
+        if (cleanAlbum && !cleanAlbum.toLowerCase().includes('unknown')) {
+            url += `&album_name=${encodeURIComponent(cleanAlbum)}`;
+        }
+        if (durSec > 0) {
+            url += `&duration=${durSec}`;
+        }
+
+        const res = await fetch(url, { headers: { 'User-Agent': userAgent } });
+        if (res.ok) {
+            const data = await res.json();
+            if (data.syncedLyrics || data.plainLyrics) {
+                return data.syncedLyrics || data.plainLyrics;
+            }
+        }
+    } catch (e) {
+        console.warn(`[LRCLIB] Exact match check failed for "${cleanTitle}":`, e.message);
+    }
+
+    // Try 2: General search fallback (/api/search)
+    try {
+        const searchUrl = `https://lrclib.net/api/search?track_name=${encodeURIComponent(cleanTitle)}&artist_name=${encodeURIComponent(cleanArtist)}`;
+        const res = await fetch(searchUrl, { headers: { 'User-Agent': userAgent } });
+        if (res.ok) {
+            const results = await res.json();
+            if (results && results.length > 0) {
+                // Filter by matching the artist name (case-insensitive)
+                const artistFiltered = results.filter(r => 
+                    r.artistName.toLowerCase().includes(cleanArtist.toLowerCase()) ||
+                    cleanArtist.toLowerCase().includes(r.artistName.toLowerCase())
+                );
+                
+                const candidateList = artistFiltered.length > 0 ? artistFiltered : results;
+
+                // Score candidates:
+                // - Prioritize synced lyrics (+1000 pts)
+                // - Proximity of duration matching (+500 pts for within 3s, +200 pts for within 10s)
+                const scoredCandidates = candidateList.map(c => {
+                    let score = 0;
+                    if (c.syncedLyrics && c.syncedLyrics.trim().length > 0) score += 1000;
+                    if (durSec > 0 && c.duration) {
+                        const diff = Math.abs(c.duration - durSec);
+                        if (diff <= 3) score += 500;
+                        else if (diff <= 10) score += 200;
+                        else if (diff <= 25) score += 50;
+                    }
+                    return { candidate: c, score };
+                });
+
+                scoredCandidates.sort((a, b) => b.score - a.score);
+                const bestCandidate = scoredCandidates[0].candidate;
+                return bestCandidate.syncedLyrics || bestCandidate.plainLyrics || null;
+            }
+        }
+    } catch (e) {
+        console.warn(`[LRCLIB] Search fallback failed for "${cleanTitle}":`, e.message);
+    }
+
+    return null;
+}
+
 async function syncWithTelegram() {
     console.log('[SYNC] Starting synchronization with Telegram...');
     backgroundTaskState = { status: 'syncing', message: 'Connecting to Telegram...', progress: { current: 0, total: 1 } };
@@ -407,11 +480,33 @@ async function syncWithTelegram() {
                         }
                     }
 
+                    // Extract and resolve dynamic tags
+                    const parsedTitle = tags?.title || audio.title || audio.file_name?.replace(/\.[^/.]+$/, "") || 'Unknown Title';
+                    const parsedArtist = tags?.artist || audio.performer || 'Unknown Artist';
+                    const parsedAlbum = tags?.album || 'Unknown Album';
+                    const parsedDuration = audio.duration;
+
+                    // Query LRCLIB for synced scrolling lyrics
+                    console.log(`[SYNC] Querying LRCLIB for synced lyrics: "${parsedTitle}" by "${parsedArtist}"`);
+                    let resolvedLyrics = await fetchLyricsFromLrclib(parsedTitle, parsedArtist, parsedAlbum, parsedDuration);
+
+                    // Fallback to local embedded ID3 lyrics if LRCLIB was empty
+                    if (!resolvedLyrics) {
+                        resolvedLyrics = tags?.unsynchronisedLyrics?.text || tags?.unsynchronisedLyrics || tags?.lyrics?.lyrics || tags?.lyrics?.text || tags?.comment?.text || null;
+                        if (resolvedLyrics) {
+                            console.log(`[SYNC] Synced lyrics not found on LRCLIB. Falling back to embedded ID3 lyrics.`);
+                        } else {
+                            console.log(`[SYNC] No lyrics found on LRCLIB or inside ID3 tags.`);
+                        }
+                    } else {
+                        console.log(`[SYNC] Synced lyrics found and cached from LRCLIB!`);
+                    }
+
                     const trackData = {
                         id: audio.file_id, file_id: audio.file_id, file_name: audio.file_name || 'Unknown File',
-                        title: tags?.title || audio.title || audio.file_name?.replace(/\.[^/.]+$/, "") || 'Unknown Title',
-                        artist: tags?.artist || audio.performer || 'Unknown Artist', album: tags?.album || 'Unknown Album',
-                        lyrics: tags?.unsynchronisedLyrics?.text || tags?.unsynchronisedLyrics || tags?.lyrics?.lyrics || tags?.lyrics?.text || tags?.comment?.text || null, picture: resizedPicture,
+                        title: parsedTitle,
+                        artist: parsedArtist, album: parsedAlbum,
+                        lyrics: resolvedLyrics, picture: resizedPicture,
                         src: getStreamUrl(audio.file_id), duration: audio.duration,
                     };
                     await db.addSong(trackData);
