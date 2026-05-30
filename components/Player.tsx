@@ -35,23 +35,6 @@ export const Player: React.FC<PlayerProps> = ({
         );
     }
 
-    const TabContent = () => {
-        switch (activeTab) {
-            case 'lyrics':
-                return (
-                    <LyricsViewer 
-                        onAnalyzeLyrics={onAnalyzeLyrics}
-                        isAnalyzingLyrics={isAnalyzingLyrics}
-                        analysisResult={lyricAnalysis}
-                    />
-                );
-            case 'tags':
-                return <TagManager track={currentTrack} onRemoveTag={onRemoveTag} />;
-            default:
-                return null;
-        }
-    }
-
     return (
         <div className="grid grid-cols-5 grid-rows-1 h-full w-full p-4 md:p-6 gap-6 overflow-hidden">
             
@@ -123,7 +106,7 @@ export const Player: React.FC<PlayerProps> = ({
                     </div>
                 </div>
                 <div className="flex-1 overflow-hidden">
-                     <AnimatePresence mode="wait">
+                    <AnimatePresence mode="wait">
                         <motion.div
                             key={activeTab}
                             initial={{ opacity: 0, y: 10 }}
@@ -132,7 +115,15 @@ export const Player: React.FC<PlayerProps> = ({
                             transition={{ duration: 0.2 }}
                             className="h-full"
                         >
-                            <TabContent />
+                            {activeTab === 'lyrics' ? (
+                                <LyricsViewer 
+                                    onAnalyzeLyrics={onAnalyzeLyrics}
+                                    isAnalyzingLyrics={isAnalyzingLyrics}
+                                    analysisResult={lyricAnalysis}
+                                />
+                            ) : (
+                                <TagManager track={currentTrack} onRemoveTag={onRemoveTag} />
+                            )}
                         </motion.div>
                     </AnimatePresence>
                 </div>
