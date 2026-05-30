@@ -689,7 +689,6 @@ app.post('/api/ai/search', async (req, res) => {
 
                 const checkTag = (scoredValue) => {
                     if (!scoredValue || !scoredValue.value) return;
-                    if (isTagOverridden(tagOverrides, song.id, scoredValue.value)) return;
                     if (searchTags.has(scoredValue.value.toLowerCase())) {
                         score += scoredValue.score;
                     }
