@@ -630,6 +630,17 @@ app.get('/api/telegram/stream', async (req, res) => {
         
         const fileInfo = await fileInfoResponse.json();
         const filePath = fileInfo.result.file_path;
+
+        // Securely redirect to Cloudflare Worker proxy if configured
+        const cfWorkerUrl = process.env.CLOUDFLARE_WORKER_URL;
+        if (cfWorkerUrl) {
+            // Trim trailing slash if present
+            const baseUrl = cfWorkerUrl.endsWith('/') ? cfWorkerUrl.slice(0, -1) : cfWorkerUrl;
+            console.log(`[STREAM] Redirecting stream for file_id ${file_id} via Cloudflare Worker: ${filePath}`);
+            return res.redirect(302, `${baseUrl}/?path=${encodeURIComponent(filePath)}`);
+        }
+
+        console.warn(`[STREAM] CLOUDFLARE_WORKER_URL not configured. Streaming directly via Render backend (Consumes server bandwidth).`);
         const fileUrl = `https://api.telegram.org/file/bot${botToken}/${filePath}`;
         
         const range = req.headers.range;
