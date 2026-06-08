@@ -247,7 +247,7 @@ async function enhanceWithAITags() {
                     const formatPrompt = `Format the following text into the required JSON structure:\n\n${researchText}`;
 
                     const formatResponse = await ai.models.generateContent({
-                        model: "gemini-2.5-flash",
+                        model: "gemini-3.1-flash-lite",
                         contents: formatPrompt,
                         config: {
                             systemInstruction: formatSystemInstruction,
@@ -677,7 +677,7 @@ app.post('/api/ai/search', async (req, res) => {
     try {
         const systemInstruction = "You are an AI search query interpreter for a music library. The user will provide a natural language query. Your task is to extract a list of relevant keywords or tags that can be used to search the library's metadata. The tags should cover genre, mood, instruments, era, etc. Respond with ONLY a valid JSON array of strings. Do not include any other text or markdown.";
         const tagResponse = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.1-flash-lite",
             contents: prompt,
             config: {
                 systemInstruction,
