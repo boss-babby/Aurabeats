@@ -42,7 +42,7 @@ export const analyzeLyrics = async (lyrics: string): Promise<string> => {
 
     try {
         const response = await ai.models.generateContent({
-            model: "gemini-2.5-flash",
+            model: "gemini-3.1-flash-lite",
             contents: `Here are the lyrics:\n\n${lyrics}`,
             config: {
                 systemInstruction: systemInstruction,
