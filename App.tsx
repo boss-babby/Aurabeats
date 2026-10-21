@@ -29,7 +29,7 @@ import { AlbumsView } from './views/AlbumsView';
 import { ArtistsView } from './views/ArtistsView';
 import { RecommendationsView } from './views/RecommendationsView';
 import { useSearchHistory } from './hooks/useSearchHistory';
-import { getChannelFiles } from './services/libraryService';
+import { getChannelFiles, getTrackDetails } from './services/libraryService';
 import { removeAiTag } from './services/feedbackService';
 
 const AppUI: React.FC<{
@@ -297,6 +297,24 @@ const App: React.FC = () => {
     const triggerFileUpload = () => {
         fileInputRef.current?.click();
     };
+
+    // Lazy lyrics: the list endpoint no longer ships lyrics, so hydrate the
+    // currently playing track the first time it is opened.
+    const hydratedTrackIds = useRef<Set<string>>(new Set());
+    useEffect(() => {
+        if (!currentTrackId || hydratedTrackIds.current.has(currentTrackId)) return;
+        const track = allTracks.find(t => t.id === currentTrackId);
+        if (!track) return;
+        hydratedTrackIds.current.add(currentTrackId);
+        let cancelled = false;
+        (async () => {
+            const details = await getTrackDetails(currentTrackId);
+            if (cancelled || !details) return;
+            setAllTracks(current => current.map(t => (t.id === currentTrackId ? { ...t, ...details } : t)));
+        })();
+        return () => { cancelled = true; };
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [currentTrackId]);
 
     const handleInitialLoad = useCallback(async () => {
         try {

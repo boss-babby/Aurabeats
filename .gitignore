@@ -22,3 +22,16 @@ dist-ssr
 *.njsproj
 *.sln
 *.sw?
+
+# Env & secrets — never commit real credentials (see .env.example)
+.env
+.env.*
+!.env.example
+*.local
+
+# Local databases
+*.db
+*.db-journal
+# keep but ignore local .env files that may contain secrets
+backend/.env
+backend/.env.local

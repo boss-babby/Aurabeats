@@ -1,93 +1,106 @@
 # AuraBeat Backend Proxy
 
-This server acts as a secure bridge between the AuraBeat application and the Telegram Bot API. It now includes a local SQLite database to cache all song metadata and thumbnails for a significantly faster user experience.
+Express backend that bridges the AuraBeat app to Telegram (music archive), Postgres/Supabase
+(metadata cache) and Gemini (AI features). It also serves the admin panel at `/admin`.
 
 ---
 
-## ⚠️ Prerequisites
+## Quick start (local)
 
-1.  **Node.js**: You must have Node.js installed on your computer. You can download it from [nodejs.org](https://nodejs.org/).
-2.  **Telegram Bot**: You need a Telegram bot and its **token**. You can create one by talking to [@BotFather](https://t.me/BotFather) on Telegram.
-3.  **Telegram Channel**: You need a public or private channel where you will post your music files.
-4.  **Bot as Admin**: Your bot **MUST** be added to your channel as an **administrator** with permission to read messages.
-5.  **Gemini API Key**: You need a Gemini API key for the AI features (metadata tagging, art generation, lyrics analysis) to work. You can get one for free from [Google AI Studio](https://aistudio.google.com/app/apikey).
+```bash
+cd backend
+cp ../.env.example .env      # fill in the values
+npm install                  # adds sqlite dev deps for local mode
+npm start                    # http://localhost:3001
+```
+
+Production installs should use `npm install --omit=dev` (SQLite is a dev dependency).
 
 ---
 
-## 🚀 How to Run
+## Environment variables
 
-Follow these steps exactly.
+| Variable | Required | Purpose |
+| --- | --- | --- |
+| `TELEGRAM_BOT_TOKEN` | yes | Bot API token (bot must be channel admin) |
+| `TELEGRAM_CHANNEL_ID` | yes | `@channel` or numeric id |
+| `DATABASE_URL` | prod | Supabase Postgres. Use the **pooler** (port 6543, `?pgbouncer=true`). Without it the app falls back to local SQLite |
+| `API_KEY` | for AI | Gemini API key — **server only**, never in the frontend bundle |
+| `ADMIN_PASSWORD` | yes | Admin panel password (also used as a fallback signing secret) |
+| `CORS_ORIGINS` | yes | Comma-separated frontend origins, e.g. `https://app.example.com,http://localhost:5173` |
+| `STREAM_SIGNING_SECRET` | recommended | HMAC secret for signed stream URLs (falls back to `ADMIN_PASSWORD`) |
+| `CLOUDFLARE_WORKER_URL` | recommended | Worker that proxies Telegram downloads, keeps the audio off the app server |
+| `CRON_SECRET` | if using cron | Shared secret for `POST /api/cron/sync`. Without it the endpoint is **disabled** |
+| `DISABLE_INTERNAL_SCHEDULER` | optional | `1` → no in-process sync timer (use with an external cron) |
+| `SYNC_INTERVAL_MIN` | optional | In-process sync cadence, default `5` minutes |
+| `SKIP_BOOT_SYNC` | optional | `1` → don't sync on boot |
+| `DB_SSL_REJECT_UNAUTHORIZED` | optional | `false` only if your host has a broken CA chain |
+| `SUPABASE_URL` / `SUPABASE_SERVICE_ROLE_KEY` / `SUPABASE_STORAGE_BUCKET` | optional | Store cover art in Supabase Storage instead of base64 in the DB |
 
-### 1. Create a `.env` file
+Never commit real values — `.env*` is gitignored; only `.env.example` is tracked.
 
-In this `backend` directory, create a new file named `.env`.
+---
 
-Copy the contents below into your new `.env` file. Then, fill in your actual Bot Token, Channel ID, Gemini API Key, and set a secure password for the admin panel.
+## Data flow
 
-**`.env` file contents:**
-```
-# Get this from @BotFather on Telegram
-TELEGRAM_BOT_TOKEN=123456:ABC-DEF1234ghIkl-zyx57W2v1u123ew11
+1. `POST /api/cron/sync` (or the internal timer, or the admin panel) calls `syncWithTelegram()`.
+2. `getUpdates` is polled from the persisted offset (`sync_state.tg_offset`) — history is never replayed.
+3. New posts are deduplicated by `file_id`, then by `title + artist + duration ±3s`
+   (a unique index `ux_songs_dedupe` backs this up).
+4. The first 3 MB of the file is downloaded to read ID3 tags; the cover is resized with `sharp`
+   (and uploaded to Supabase Storage when configured).
+5. Lyrics come from LRCLIB (synced LRC preferred) with an embedded-ID3 fallback; misses are
+   negative-cached for 7 days via `lyrics_checked_at`.
+6. Audio is **never** stored — `/api/telegram/stream` proxies it from Telegram on demand.
 
-# Your public channel username (e.g., @my_music_channel) or private channel ID
-TELEGRAM_CHANNEL_ID=@my_music_channel
+---
 
-# Get this from Google AI Studio for the AI features to work
-API_KEY=YOUR_GEMINI_API_KEY_HERE
+## API surface
 
-# Secure password for the admin panel (http://localhost:3001/admin)
-ADMIN_PASSWORD=your_secure_password_here
-```
+Public (rate-limited):
 
-### 2. Open a Terminal
+- `GET /healthz` — liveness + DB probe
+- `GET /api/telegram/files?lite=1&limit=&offset=` — library list (cover URLs, no lyrics)
+- `GET /api/telegram/songs/:id` — full row (lyrics + picture)
+- `GET /api/telegram/cover/:id` — cover image, `immutable` cache headers
+- `GET /api/telegram/stream?file_id=…&token=…` — signed audio stream
+- `POST /api/telegram/stream-token` — issue a signed stream URL (default 1 h)
+- `POST /api/search` — free local search (Postgres FTS + trigram), no Gemini cost
+- `POST /api/ai/search` — AI tag search; falls back to local search when Gemini fails
+- `POST /api/ai/recommendations` — local scoring over cached tags
+- `POST /api/ai/generate-image`, `POST /api/ai/analyze-lyrics` — Gemini proxied server-side
+- `POST /api/ai/feedback/remove-tag` — user tag feedback
 
-Open your computer's terminal or command prompt.
+Admin (Bearer token from `POST /api/admin/login`):
 
-### 3. Navigate to this `backend` Directory
+- `GET /api/admin/system/status`, `POST …/trigger-tasks`, `POST …/trigger-retag`
+- `POST /api/admin/song/delete`
+- `GET /api/admin/curation/queue` — songs missing lyrics / cover art
+- `POST /api/admin/curation/retry-lyrics` — LRCLIB retry (single song or batch)
+- `POST /api/admin/curation/set-lyrics`, `POST /api/admin/curation/set-cover`
+- `GET /api/admin/dead-letter`, `POST /api/admin/dead-letter/retry` — failed AI tagging retries
+- `POST /api/admin/logout`
 
-Use the `cd` command to move into this `backend` folder.
+Cron: `POST /api/cron/sync` with header `x-cron-secret: $CRON_SECRET`.
+
+---
+
+## Scripts
 
 ```bash
-# Example: If your project is on the Desktop
-cd Desktop/your-project-folder-name/backend
+npm start          # run the server
+npm test           # node:test unit tests (dedupe, scoring, title normalisation, stream tokens)
+npm run deduplicate # clean duplicates (set DRY_RUN=1 to preview)
+npm run sync-lyrics # backfill missing lyrics from LRCLIB
 ```
 
-### 4. Install Dependencies
+## Database
 
-Run the following command. It will read the `package.json` file and download the necessary libraries (`express`, `cors`, `dotenv`, `node-fetch`, `node-id3`, `sqlite`, `sqlite3`, `sharp`, `@google/genai`). **This step is crucial.**
+Schema is created idempotently at boot (`database.js`) and mirrored in Supabase migrations:
 
-```bash
-npm install
-```
+- `songs` — `ai_tags` is `jsonb`, `lyrics_checked_at` caches LRCLIB misses
+- `tag_overrides` — user "remove tag" feedback
+- `sync_state` — Telegram offset, task progress, AI dead-letter list
 
-### 5. Start the Server
-
-Now, run this command to start the backend server.
-
-```bash
-npm start
-```
-
-### 6. Access the Admin Panel
-
-Open your web browser and go to `http://localhost:3001/admin`. Use the password you set in the `.env` file to log in. From here, you can monitor and control the backend processes.
-
-### 7. First Run & Sync
-
-The first time you start the server, it will perform a one-time synchronization with your Telegram channel. You can monitor its progress in the Admin Panel or the terminal. It will fetch all your audio files, extract their metadata, resize their cover art, and save everything into a new file called `aurabeat.db`. This might take a moment if you have many songs.
-
-If you have provided a Gemini API Key, it will also attempt to find metadata for any songs with "Unknown" artists or albums and then perform AI tagging.
-
-Subsequent starts will be much faster.
-
-### 8. Keep it Running!
-
-If successful, you will see messages in your terminal like:
-
-```
-AuraBeat Backend is running on http://localhost:3001
-Admin panel available at http://localhost:3001/admin
-...
-```
-
-**You must leave this terminal window open while you use the AuraBeat app.** This server is what powers the Telegram music feature and AI enhancements. You can now use the "Sync" button in the app to load your music.
+Indexes: case-insensitive title/artist, `(title, artist, duration)`, trigram + FTS for search,
+GIN on `ai_tags`, and the unique dedupe guard.

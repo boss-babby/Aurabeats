@@ -1,5 +1,6 @@
 import { Track } from '../types';
 import { BACKEND_URL } from '../constants';
+import { resolveAssetUrl } from './libraryService';
 
 /**
  * Performs an AI-powered search by sending a natural language prompt to the backend.
@@ -21,5 +22,6 @@ export const aiSearch = async (prompt: string): Promise<Track[]> => {
         throw new Error(errorData.error || `AI Search failed with status: ${response.status}`);
     }
 
-    return await response.json();
+    const tracks: Track[] = await response.json();
+    return tracks.map(track => ({ ...track, picture: resolveAssetUrl(track.picture) ?? null }));
 };

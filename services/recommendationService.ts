@@ -1,5 +1,9 @@
 import { Track } from '../types';
 import { BACKEND_URL } from '../constants';
+import { resolveAssetUrl } from './libraryService';
+
+const normalize = (tracks: Track[]): Track[] => tracks.map(t => ({ ...t, picture: resolveAssetUrl(t.picture) ?? null }));
+
 
 /**
  * Fetches general recommendations from the backend based on listening history.
@@ -21,7 +25,7 @@ export const getGeneralRecommendations = async (listeningHistory: string[]): Pro
             console.error('Failed to fetch general recommendations');
             return [];
         }
-        return await response.json();
+        return normalize(await response.json());
     } catch (error) {
         console.error('Error fetching general recommendations:', error);
         return [];
@@ -44,7 +48,7 @@ export const getRelatedTracks = async (sourceTrackId: string): Promise<Track[]> 
             console.error('Failed to fetch related tracks');
             return [];
         }
-        return await response.json();
+        return normalize(await response.json());
     } catch (error) {
         console.error('Error fetching related tracks:', error);
         return [];

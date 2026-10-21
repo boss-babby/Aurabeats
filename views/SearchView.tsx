@@ -44,13 +44,13 @@ export const SearchView: React.FC<SearchViewProps> = (props) => {
     const [isCreatingPlaylist, setIsCreatingPlaylist] = useState(false);
     const [playlistName, setPlaylistName] = useState('');
 
-    const filteredResults = useMemo(() => {
+    const filteredResults = useMemo<{ tracks: Track[]; albums: Album[]; artists: Artist[] }>(() => {
         if (!query) return { tracks: [], albums: [], artists: [] };
         const lowerCaseQuery = query.toLowerCase();
         return {
             tracks: tracks.filter(t => t.title.toLowerCase().includes(lowerCaseQuery) || t.artist.toLowerCase().includes(lowerCaseQuery)),
-            albums: Object.values(albums).filter(a => a.name.toLowerCase().includes(lowerCaseQuery) || a.artist.toLowerCase().includes(lowerCaseQuery)),
-            artists: Object.values(artists).filter(a => a.name.toLowerCase().includes(lowerCaseQuery)),
+            albums: Object.values<Album>(albums).filter(a => a.name.toLowerCase().includes(lowerCaseQuery) || a.artist.toLowerCase().includes(lowerCaseQuery)),
+            artists: Object.values<Artist>(artists).filter(a => a.name.toLowerCase().includes(lowerCaseQuery)),
         };
     }, [query, tracks, albums, artists]);
     

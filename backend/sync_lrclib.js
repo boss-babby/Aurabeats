@@ -90,28 +90,41 @@ async function syncLrclib() {
     let pgClient;
 
     try {
-        // 1. Open Local SQLite
-        const sqlitePath = path.join(__dirname, 'aurabeat.db');
-        console.log('[SQLite] Opening local database...');
-        sqliteDb = await open({
-            filename: sqlitePath,
-            driver: sqlite3.Database
-        });
+        // 1. Open local SQLite if it exists (prod hosts only have Postgres)
+        let songs = [];
+        try {
+            const sqlitePath = path.join(__dirname, 'aurabeat.db');
+            sqliteDb = await open({ filename: sqlitePath, driver: sqlite3.Database });
+            songs = await sqliteDb.all('SELECT id, title, artist, album, duration, lyrics FROM songs');
+            console.log(`[SQLite] Retrieved ${songs.length} tracks.`);
+        } catch (e) {
+            console.log(`[SQLite] Local database unavailable (${e.message}) — using Postgres only.`);
+            sqliteDb = null;
+        }
 
         // 2. Open cloud PostgreSQL if configured
         if (pgUrl) {
             console.log('[PostgreSQL] DATABASE_URL detected. Connecting to cloud database...');
             pgClient = new Client({
                 connectionString: pgUrl,
-                ssl: { rejectUnauthorized: false }
+                ssl: process.env.DB_SSL_REJECT_UNAUTHORIZED === 'false'
+                    ? { rejectUnauthorized: false }
+                    : { rejectUnauthorized: true },
             });
             await pgClient.connect();
             console.log('[PostgreSQL] Connected successfully!');
+            if (songs.length === 0) {
+                const res = await pgClient.query('SELECT id, title, artist, album, duration, lyrics FROM songs');
+                songs = res.rows;
+                console.log(`[PostgreSQL] Retrieved ${songs.length} tracks.`);
+            }
         }
 
-        // Fetch SQLite songs
-        const songs = await sqliteDb.all('SELECT id, title, artist, album, duration, lyrics FROM songs');
-        console.log(`[Database] Retrieved ${songs.length} total tracks.`);
+        if (songs.length === 0) {
+            console.log('No tracks found in any database — nothing to do.');
+            return;
+        }
+        console.log(`[Database] ${songs.length} total tracks.`);
 
         // Filter for tracks that need a lyrics sync/upgrade (either missing completely or doesn't have [ timestamps)
         const tracksToUpgrade = songs.filter(s => !s.lyrics || !s.lyrics.includes('['));
@@ -141,12 +154,14 @@ async function syncLrclib() {
                 if (lyrics) {
                     const isSynced = lyrics.includes('[');
                     
-                    // Save to SQLite
-                    await sqliteDb.run('UPDATE songs SET lyrics = ? WHERE id = ?', [lyrics, track.id]);
+                    // Save to SQLite when available
+                    if (sqliteDb) {
+                        await sqliteDb.run('UPDATE songs SET lyrics = ?, lyrics_checked_at = datetime(\'now\') WHERE id = ?', [lyrics, track.id]);
+                    }
 
                     // Save to PostgreSQL if available
                     if (pgClient) {
-                        await pgClient.query('UPDATE songs SET lyrics = $1 WHERE id = $2', [lyrics, track.id]);
+                        await pgClient.query('UPDATE songs SET lyrics = $1, lyrics_checked_at = now()::text WHERE id = $2', [lyrics, track.id]);
                     }
 
                     if (isSynced) {
@@ -160,12 +175,12 @@ async function syncLrclib() {
                     notFoundCount++;
                     console.log(`  - ❌ INFO: No matching lyrics found on LRCLIB.`);
                     
-                    // Write empty string if it was completely null so we don't spam it in future runs
-                    if (!track.lyrics) {
-                        await sqliteDb.run("UPDATE songs SET lyrics = '' WHERE id = ?", [track.id]);
-                        if (pgClient) {
-                            await pgClient.query("UPDATE songs SET lyrics = '' WHERE id = $1", [track.id]);
-                        }
+                    // Negative-cache the miss instead of writing an empty string
+                    if (sqliteDb) {
+                        await sqliteDb.run("UPDATE songs SET lyrics_checked_at = datetime('now') WHERE id = ?", [track.id]);
+                    }
+                    if (pgClient) {
+                        await pgClient.query('UPDATE songs SET lyrics_checked_at = now()::text WHERE id = $1', [track.id]);
                     }
                 }
             } catch (err) {

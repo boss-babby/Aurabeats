@@ -1,57 +1,34 @@
+import { BACKEND_URL } from '../constants';
 
-import { GoogleGenAI } from "@google/genai";
+/**
+ * AI helpers now run on the backend.
+ *
+ * The Gemini key must never reach the browser: anything compiled into the bundle
+ * (VITE_* / `process.env.API_KEY` via Vite `define`) is readable by every visitor.
+ * These calls proxy through the backend, which holds API_KEY server-side.
+ */
 
-// Ensure API_KEY is available in the environment.
-// Do not add UI for this. It's assumed to be pre-configured.
-if (!process.env.API_KEY) {
-    console.warn("API_KEY environment variable not set. AI features will be disabled.");
-}
+const postJson = async <T>(path: string, body: unknown): Promise<T> => {
+    const response = await fetch(`${BACKEND_URL}${path}`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify(body),
+    });
 
-const ai = new GoogleGenAI({ apiKey: process.env.API_KEY! });
-
-export const generateImage = async (prompt: string): Promise<string> => {
-    if (!process.env.API_KEY) throw new Error("API Key not configured.");
-    
-    try {
-        const response = await ai.models.generateImages({
-            model: 'imagen-3.0-generate-002',
-            prompt: prompt,
-            config: {
-                numberOfImages: 1,
-                outputMimeType: 'image/jpeg',
-                aspectRatio: '1:1',
-            },
-        });
-
-        if (response.generatedImages && response.generatedImages.length > 0) {
-            return response.generatedImages[0].image.imageBytes;
-        } else {
-            throw new Error("No image was generated.");
-        }
-    } catch (error) {
-        console.error("Error generating image with Gemini:", error);
-        throw new Error("Failed to generate image.");
+    if (!response.ok) {
+        const data = await response.json().catch(() => ({}));
+        throw new Error((data as { error?: string }).error || `Request failed (${response.status})`);
     }
+    return (await response.json()) as T;
 };
 
+export const generateImage = async (prompt: string): Promise<string> => {
+    const { image } = await postJson<{ image: string }>('/api/ai/generate-image', { prompt });
+    if (!image) throw new Error('Failed to generate image.');
+    return image;
+};
 
 export const analyzeLyrics = async (lyrics: string): Promise<string> => {
-    if (!process.env.API_KEY) throw new Error("API Key not configured.");
-
-    const systemInstruction = "You are a music expert. Analyze the provided song lyrics and provide a brief, insightful summary (2-3 sentences) about their meaning, mood, and potential story. Be concise and engaging.";
-
-    try {
-        const response = await ai.models.generateContent({
-            model: "gemini-3.1-flash-lite",
-            contents: `Here are the lyrics:\n\n${lyrics}`,
-            config: {
-                systemInstruction: systemInstruction,
-            },
-        });
-
-        return response.text;
-    } catch (error) {
-        console.error("Error analyzing lyrics with Gemini:", error);
-        throw new Error("Failed to analyze lyrics.");
-    }
+    const { analysis } = await postJson<{ analysis: string }>('/api/ai/analyze-lyrics', { lyrics });
+    return analysis;
 };

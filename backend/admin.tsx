@@ -48,6 +48,43 @@ const apiService = {
           throw new Error(err.message || 'Failed to trigger re-tag task');
       }
       return res.json();
+  },
+  getCurationQueue: async (token) => {
+      const res = await fetch(`${API_URL}/curation/queue`, {
+          headers: { 'Authorization': `Bearer ${token}` }
+      });
+      if (!res.ok) throw new Error('Failed to load curation queue');
+      return res.json();
+  },
+  retryLyrics: async (token, songId, limit) => {
+      const res = await fetch(`${API_URL}/curation/retry-lyrics`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+          body: JSON.stringify(songId ? { songId } : { limit })
+      });
+      if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || 'Lyrics retry failed');
+      }
+      return res.json();
+  },
+  setCover: async (token, songId, picture) => {
+      const res = await fetch(`${API_URL}/curation/set-cover`, {
+          method: 'POST',
+          headers: { 'Content-Type': 'application/json', 'Authorization': `Bearer ${token}` },
+          body: JSON.stringify({ songId, picture })
+      });
+      if (!res.ok) {
+          const err = await res.json().catch(() => ({}));
+          throw new Error(err.error || 'Saving cover failed');
+      }
+      return res.json();
+  },
+  logout: async (token) => {
+      await fetch(`${API_URL}/logout`, {
+          method: 'POST',
+          headers: { 'Authorization': `Bearer ${token}` }
+      }).catch(() => {});
   }
 };
 
@@ -252,6 +289,117 @@ const DashboardView = ({ token, onLogout }) => {
             </div>
           </div>
         </div>
+
+        <CurationPanel token={token} />
+      </div>
+    </div>
+  );
+};
+
+
+// === Curation Queue (P1-11: missing lyrics / cover art) ===
+const CurationPanel = ({ token }) => {
+  const [queue, setQueue] = useState(null);
+  const [busy, setBusy] = useState(false);
+  const [tab, setTab] = useState('lyrics');
+  const [message, setMessage] = useState('');
+
+  const load = useCallback(async () => {
+    try {
+      setQueue(await apiService.getCurationQueue(token));
+    } catch (err) {
+      setMessage(err.message);
+    }
+  }, [token]);
+
+  useEffect(() => { load(); }, [load]);
+
+  const handleRetry = async (songId = null) => {
+    setBusy(true);
+    setMessage('');
+    try {
+      const result = await apiService.retryLyrics(token, songId, 25);
+      setMessage(songId
+        ? (result.found ? 'Lyrics found and saved.' : 'Still no match on LRCLIB.')
+        : `Checked ${result.checked} songs, found ${result.found}.`);
+      await load();
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const handleAddCover = async (songId) => {
+    const url = window.prompt('Paste an image URL for this song:');
+    if (!url) return;
+    setBusy(true);
+    try {
+      await apiService.setCover(token, songId, url);
+      setMessage('Cover saved.');
+      await load();
+    } catch (err) {
+      setMessage(err.message);
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  const items = queue ? (tab === 'lyrics' ? queue.missingLyrics : queue.missingCover) : [];
+
+  return (
+    <div className="bg-gray-800 p-6 rounded-lg border border-gray-700 shadow-xl mt-6">
+      <div className="flex items-center justify-between mb-4">
+        <h3 className="text-xl font-semibold text-white">Curation Queue</h3>
+        <button onClick={load} className="text-xs text-gray-300 hover:text-white underline">Refresh</button>
+      </div>
+
+      <div className="flex gap-2 mb-4">
+        <button
+          onClick={() => setTab('lyrics')}
+          className={`px-3 py-1.5 text-sm rounded-md ${tab === 'lyrics' ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300'}`}
+        >
+          Missing lyrics ({queue ? queue.missingLyrics.length : 0})
+        </button>
+        <button
+          onClick={() => setTab('cover')}
+          className={`px-3 py-1.5 text-sm rounded-md ${tab === 'cover' ? 'bg-blue-600 text-white' : 'bg-gray-700 text-gray-300'}`}
+        >
+          Missing cover ({queue ? queue.missingCover.length : 0})
+        </button>
+      </div>
+
+      {message && <p className="text-sm text-blue-300 mb-3">{message}</p>}
+
+      {tab === 'lyrics' && items.length > 0 && (
+        <button
+          onClick={() => handleRetry()}
+          disabled={busy}
+          className="mb-4 px-3 py-2 text-sm bg-blue-600 text-white rounded-md disabled:opacity-50"
+        >
+          Retry first 25
+        </button>
+      )}
+
+      {!queue && <p className="text-sm text-gray-400">Loading…</p>}
+      {queue && items.length === 0 && <p className="text-sm text-gray-400">Nothing to fix here 🎉</p>}
+
+      <div className="max-h-80 overflow-y-auto divide-y divide-gray-700">
+        {items.slice(0, 100).map(song => (
+          <div key={song.id} className="flex items-center justify-between py-2 gap-3">
+            <div className="min-w-0">
+              <p className="text-sm text-white truncate">{song.title}</p>
+              <p className="text-xs text-gray-400 truncate">{song.artist}</p>
+            </div>
+            <button
+              onClick={() => (tab === 'lyrics' ? handleRetry(song.id) : handleAddCover(song.id))}
+              disabled={busy}
+              className="flex-shrink-0 px-3 py-1.5 text-xs bg-gray-700 text-gray-200 rounded-md hover:bg-gray-600 disabled:opacity-50"
+            >
+              {tab === 'lyrics' ? 'Retry' : 'Set cover'}
+            </button>
+          </div>
+        ))}
       </div>
     </div>
   );
@@ -269,6 +417,8 @@ const AdminApp = () => {
   };
 
   const handleLogout = () => {
+    // Invalidate the session server-side too (P0-3 logout endpoint)
+    if (token) apiService.logout(token);
     localStorage.removeItem('adminToken');
     setToken(null);
   };
