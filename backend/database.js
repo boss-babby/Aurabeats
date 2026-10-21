@@ -152,6 +152,10 @@ async function initDb() {
         }
     } catch (err) {
         console.error('[DB] Error initializing database:', err.message);
+        if (!process.env.DATABASE_URL) {
+            console.error('[DB] No DATABASE_URL and the SQLite driver is missing.');
+            console.error('[DB] Fix: set DATABASE_URL, or run `npm install` (without --omit=dev) for local SQLite mode.');
+        }
     }
 }
 
